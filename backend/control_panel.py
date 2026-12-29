@@ -159,6 +159,7 @@ class ExportRequest(BaseModel):
     format: str = "jsonl"
     filter: str = ""
     conversations: list[str] | None = None  # selected nicknames; overrides filter
+    include_images: bool = True  # False → 图片写为 [图片] 标签，不内嵌 base64
 
 
 class ScheduleRequest(BaseModel):
@@ -954,7 +955,7 @@ async def start_export(req: ExportRequest):
 
     convs = list(req.conversations) if req.conversations else None
     loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _do_export, req.format, req.filter, convs)
+    await loop.run_in_executor(None, _do_export, req.format, req.filter, convs, req.include_images)
     return {
         "status": _export_state["status"],
         "message": _export_state["message"],
@@ -1155,7 +1156,8 @@ def _install_database(staged_path: str) -> str | None:
     return os.path.basename(backup_path) if moved_db else None
 
 
-def _do_export(fmt: str, filter_name: str, conversations: list | None):
+def _do_export(fmt: str, filter_name: str, conversations: list | None,
+               include_images: bool = True):
     try:
         from extractor.exporter import ChatLabExporter, build_export_filename
         import zipfile
@@ -1184,6 +1186,7 @@ def _do_export(fmt: str, filter_name: str, conversations: list | None):
                 conv_name=targets[0] or None,
                 output_format=fmt,
                 output_dir=data_dir,
+                embed_images=include_images,
             )
             output_path = exporter.export()
             if not output_path or not os.path.exists(output_path):
@@ -1216,7 +1219,9 @@ def _do_export(fmt: str, filter_name: str, conversations: list | None):
                 used_filenames.add(filename)
                 path = os.path.join(tmp_dir, filename)
                 try:
-                    ChatLabExporter(conv_name=name, output_format=fmt).export(path)
+                    ChatLabExporter(
+                        conv_name=name, output_format=fmt, embed_images=include_images,
+                    ).export(path)
                     if os.path.exists(path):
                         produced.append((name, path))
                 except Exception as e:

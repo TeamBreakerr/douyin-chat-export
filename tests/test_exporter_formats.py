@@ -69,3 +69,92 @@ def test_product_and_legacy_system_payloads(tmp_path):
     product={'aweType':11029,'im_dynamic_patch':{'raw_data':json.dumps({'content_top':{'content':'商品名称'},'whole_card':{'action_info':[{'params':{'schema':'sslocal://goods?commodity_id=123'}}]}})}}
     text,typ,_=_resolve_message(msg,product,str(tmp_path));assert typ==24 and '商品名称' in text and '/product/123' in text
     assert _resolve_message(msg,{'aweType':126,'tips':'{{1}}关注了你','template':[{'key':1,'name':'小明'}]},str(tmp_path))[0]=='[系统] 小明关注了你'
+
+
+def _seed_images(tmp_path, monkeypatch):
+    from common import paths
+    media = tmp_path / 'media'
+    media.mkdir()
+    (media / 'a.png').write_bytes(b'\x89PNG\r\n\x1a\nexample')
+    monkeypatch.setattr(paths, 'MEDIA_DIR', str(media))
+    monkeypatch.setattr(paths, 'DATA_DIR', str(tmp_path))
+    c = database.get_db()
+    insert_conversation(c, 'g', '图片会话')
+    insert_message(c, 'srv_1', 'g', 1, msg_type=3, content='[图片]', media_local_path='a.png')
+    # 合并转发：里面的图片从本地原消息恢复
+    insert_message(c, 'srv_2', 'g', 2, content='{truncated',
+                   raw_data=raw({'aweType': 13600, 'title': '记录', 'msg_ids': [{'msg_id': 1}]}))
+    c.commit()
+    c.close()
+
+
+def _contents(path):
+    lines = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+    return {m['platformMessageId']: m for m in lines if m['_type'] == 'message'}
+
+
+def test_export_embeds_images_by_default(temp_db, tmp_path, monkeypatch):
+    _seed_images(tmp_path, monkeypatch)
+    out = tmp_path / 'out.jsonl'
+    ChatLabExporter('图片会话').export(out)
+    msgs = _contents(out)
+    assert msgs['srv_1']['content'].startswith('data:image/png;base64,')
+    assert 'data:image/png;base64,' in msgs['srv_2']['content']
+
+
+def test_export_without_images_has_no_base64_even_in_forwards(temp_db, tmp_path, monkeypatch):
+    _seed_images(tmp_path, monkeypatch)
+    out = tmp_path / 'out.jsonl'
+    ChatLabExporter('图片会话', embed_images=False).export(out)
+    assert 'base64' not in out.read_text(encoding='utf-8')
+    msgs = _contents(out)
+    assert msgs['srv_1']['type'] == 1 and msgs['srv_1']['content'] == '[图片]'
+    assert msgs['srv_2']['type'] == 26 and '[图片]' in msgs['srv_2']['content']
+
+
+@pytest.mark.parametrize('body,embedded', [({}, True), ({'include_images': False}, False)])
+@pytest.mark.parametrize('convs', [['图片会话'], ['图片会话', '另一个']])
+def test_panel_export_include_images(temp_db, tmp_path, monkeypatch, body, embedded, convs):
+    import zipfile
+    from backend import control_panel as cp
+    _seed_images(tmp_path, monkeypatch)
+    c = database.get_db()
+    insert_conversation(c, 'g2', '另一个')
+    insert_message(c, 'srv_9', 'g2', 1, msg_type=3, content='[图片]', media_local_path='a.png')
+    c.commit()
+    c.close()
+    monkeypatch.setattr(cp, '_save_config', lambda cfg: None)
+    monkeypatch.setitem(cp._export_state, 'status', 'idle')
+    res = asyncio.run(cp.start_export(cp.ExportRequest(conversations=convs, **body)))
+    assert res['status'] == 'completed'
+    path = tmp_path / res['file_path']
+    if len(convs) == 1:
+        texts = [path.read_text(encoding='utf-8')]
+    else:
+        with zipfile.ZipFile(path) as zf:
+            texts = [zf.read(n).decode('utf-8') for n in zf.namelist()]
+    assert len(texts) == len(convs)
+    assert all(('base64' in t) is embedded for t in texts)
+
+
+@pytest.mark.parametrize('flag,expected', [([], True), (['--no-images'], False)])
+def test_cli_no_images_flag(monkeypatch, flag, expected):
+    import sys
+    import export as export_cli
+    import extract as extract_cli
+    seen = []
+
+    class Fake:
+        def __init__(self, **kw):
+            seen.append(kw['embed_images'])
+
+        def export(self, path):
+            pass
+
+    monkeypatch.setattr('extractor.exporter.ChatLabExporter', Fake)
+    monkeypatch.setattr(export_cli, 'ChatLabExporter', Fake)
+    monkeypatch.setattr(sys, 'argv', ['export.py', '--filter', 'x', *flag])
+    export_cli.main()
+    monkeypatch.setattr(sys, 'argv', ['extract.py', '--export', *flag])
+    extract_cli.run_export(extract_cli._parse_args())
+    assert seen == [expected, expected]

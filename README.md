@@ -277,13 +277,14 @@ python3 extract.py --transcribe-voices      # 只补充本地数据库中的历�
 python3 export.py --filter "会话名称"                    # JSONL（默认）
 python3 export.py --filter "会话名称" --format json      # JSON
 python3 export.py --filter "会话名称" --output data/export.jsonl
+python3 export.py --filter "会话名称" --no-images        # 不包含图片，大幅减小文件体积
 ```
 
 未指定 `--output` 时，文件会自动命名为 `会话昵称_YYYYMMDDHHMMSS_export.jsonl`（或 `.json`）；显式指定输出路径时保留用户给出的文件名。
 
 导出内容：文本、表情文字标签、图片、语音时长与转写文字、视频时长、分享链接、用户名片、商品卡片、引用/回复关系和合并转发正文。也可在控制面板 **导出/导入** 分区一键操作。
 
-- 图片优先内嵌本地已下载文件，缺失时使用缩略图或未加密的远端链接；无法取得可用图片时标记「图片未下载」。内嵌图片会增加导出文件体积。
+- 图片优先内嵌本地已下载文件，缺失时使用缩略图或未加密的远端链接；无法取得可用图片时标记「图片未下载」。内嵌图片会增加导出文件体积，图片很多时可达 GB 级；不需要图片时，可在控制面板取消勾选「包含图片」或加 `--no-images`，图片会写为 `[图片]` 标签。
 - 合并转发使用 ChatLab 的 FORWARD 类型，正文按发送者整理成文本；未取得的条目明确标为摘要，不会当作完整正文导出。
 - 普通回复和可匹配的视频引用写入 `replyToMessageId`。群聊保留群聊类型和成员名称。
 - 此格式面向聊天分析：表情、语音和视频不会打包成可播放的媒体附件。SQLite 备份也不包含 `data/media/`，完整备份需另外保存该目录。

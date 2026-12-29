@@ -16,6 +16,7 @@ def _parse_args():
         "download_images": "--download-images" in sys.argv,
         "output_format": "jsonl",
         "output_path": None,
+        "embed_images": "--no-images" not in sys.argv,
     }
 
     if "--discover" in sys.argv:
@@ -48,6 +49,7 @@ def run_export(args):
     exporter = ChatLabExporter(
         conv_name=args["name_filter"],
         output_format=fmt,
+        embed_images=args["embed_images"],
     )
     exporter.export(output_path)
 

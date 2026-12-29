@@ -6,6 +6,7 @@
   python3 export.py --filter "会话名称"           # 导出指定会话
   python3 export.py --filter "会话名称" --format json  # 导出为 JSON
   python3 export.py --output data/my_export.jsonl      # 指定输出路径
+  python3 export.py --no-images                        # 不内嵌图片（写为 [图片]），大幅减小文件体积
 
 未指定 --output 时，文件名自动使用“会话昵称_YYYYMMDDHHMMSS_export”格式。
 """
@@ -21,6 +22,7 @@ def main():
     name_filter = None
     output_format = "jsonl"
     output_path = None
+    embed_images = True
 
     args = sys.argv[1:]
     i = 0
@@ -34,13 +36,20 @@ def main():
         elif args[i] == "--output" and i + 1 < len(args):
             output_path = args[i + 1]
             i += 2
+        elif args[i] == "--no-images":
+            embed_images = False
+            i += 1
         elif args[i] in ("-h", "--help"):
             print(__doc__.strip())
             return
         else:
             i += 1
 
-    exporter = ChatLabExporter(conv_name=name_filter, output_format=output_format)
+    exporter = ChatLabExporter(
+        conv_name=name_filter,
+        output_format=output_format,
+        embed_images=embed_images,
+    )
     exporter.export(output_path)
 
 

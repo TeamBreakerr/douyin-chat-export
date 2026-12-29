@@ -284,8 +284,9 @@ def _resolve_message(msg, cj: dict | None, media_dir: str, embed_images: bool = 
     matches the original inline loop exactly (see test_exporter).
 
     embed_images=False keeps images as a plain ``[图片]`` label (type IMAGE)
-    instead of inlining base64 data URLs — used by the ChatLab pull API where
-    payload size matters and the picture itself adds nothing to analysis.
+    instead of inlining base64 data URLs — used by the ChatLab pull API and by
+    file exports with images turned off, where payload size matters more than
+    the picture itself.
     """
     cj = cj if isinstance(cj, dict) else {}
     msg_type = msg["msg_type"]
@@ -444,17 +445,17 @@ def _build_reply_to(ref_msg_raw) -> dict | None:
         return None
 
 
-def _forward_text(detail, media_dir):
+def _forward_text(detail, media_dir, embed_images: bool = True):
     if not detail:
         return "[合并转发] 正文未取得"
     lines = [f"[合并转发] {detail['title']}（已取得 {detail['available']}/{detail['total']} 条）"]
     for row in detail['items']:
         if row.get('forward_detail') is not None:
-            text = _forward_text(row['forward_detail'], media_dir)
+            text = _forward_text(row['forward_detail'], media_dir, embed_images)
         elif row.get('detail_missing'):
             text = '[正文未取得，仅摘要] ' + (row.get('content') or '')
         else:
-            text, _, _ = _resolve_message(row, _get_content_json(row), media_dir)
+            text, _, _ = _resolve_message(row, _get_content_json(row), media_dir, embed_images)
         who = row.get('sender_name') or row.get('sender_uid') or '未知用户'
         lines.append(f"{who}: {text}")
     return "\n".join(lines)
@@ -523,7 +524,7 @@ def build_chatlab_message(msg, conn, media_dir: str, *, users_map: dict,
     content, chatlab_type, stats = _resolve_message(msg, cj, media_dir, embed_images)
     if str((cj or {}).get("aweType")) == "13600":
         detail = resolve_forward(dict(msg), conn)
-        content = _forward_text(detail, media_dir)
+        content = _forward_text(detail, media_dir, embed_images)
         chatlab_type = 26
 
     chatlab_msg = {
@@ -560,9 +561,11 @@ class ChatLabExporter:
         conv_name: str = None,
         output_format: str = "jsonl",
         output_dir: str | os.PathLike[str] | None = None,
+        embed_images: bool = True,
     ):
         self.conv_name = conv_name
         self.output_format = output_format  # "json" or "jsonl"
+        self.embed_images = embed_images  # False → 图片只写 [图片] 标签
         self.output_dir = (
             paths.DATA_DIR if output_dir is None else os.fspath(output_dir)
         )
@@ -664,7 +667,7 @@ class ChatLabExporter:
                 msg, conn, media_dir, users_map=users_map,
                 owner_uid=owner_uid, owner_name=owner_name,
                 conv_type=row["conv_type"], conv_name=conv_name,
-                previous_shares=previous_shares,
+                previous_shares=previous_shares, embed_images=self.embed_images,
             )
             voice_count += stats.get("voice", 0)
             video_count += stats.get("video", 0)
@@ -706,7 +709,10 @@ class ChatLabExporter:
         print(f"  消息: {len(chatlab_messages)}")
         print(f"  成员: {len(members)}")
         if image_count:
-            print(f"  图片: {image_count} (嵌入 data URL: {image_embedded})")
+            if self.embed_images:
+                print(f"  图片: {image_count} (嵌入 data URL: {image_embedded})")
+            else:
+                print(f"  图片: {image_count} (转为文字标签)")
         if emoji_count:
             print(f"  表情: {emoji_count} (转为文字标签)")
         if voice_count:

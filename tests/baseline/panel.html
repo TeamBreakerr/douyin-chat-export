@@ -596,6 +596,11 @@ select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
     </div>
     <div class="meta" id="databaseExportHint" style="display:none;margin-top:6px" data-i18n="databaseExportHint">整库导出会生成一个可在本面板覆盖导入的 SQLite 文件。</div>
     <div id="exportConversationOptions">
+    <label class="conv-check" style="margin-top:10px;cursor:pointer;">
+      <input type="checkbox" id="exportIncludeImages" checked>
+      <span data-i18n="exportIncludeImages">包含图片</span>
+    </label>
+    <div class="meta" style="margin-top:2px" data-i18n="exportIncludeImagesHint">图片会内嵌到导出文件中，数量多时文件会很大；取消勾选则只写为「[图片]」标签。</div>
     <div class="conv-list-toolbar" style="margin-top:10px;">
       <span data-i18n="selectConvsLabel">选择会话:</span>
       <a href="#" onclick="selectAllConvs('export',true);return false;" data-i18n="selectAll">全选</a>
@@ -747,6 +752,8 @@ const T = {
     exportBtn: '导出',
     download: '下载',
     databaseFormat: '整个数据库（SQLite，可导入）',
+    exportIncludeImages: '包含图片',
+    exportIncludeImagesHint: '图片会内嵌到导出文件中，数量多时文件会很大；取消勾选则只写为「[图片]」标签。',
     databaseExportHint: '整库导出会生成一个可在本面板覆盖导入的 SQLite 文件。',
     databaseImportTitle: '数据库覆盖导入',
     databaseImportDesc: '选择之前导出的 SQLite 文件。导入会覆盖当前数据库，导入前会自动保留一份旧数据库备份。',
@@ -861,6 +868,8 @@ const T = {
     exportBtn: 'Export',
     download: 'Download',
     databaseFormat: 'Entire database (SQLite, importable)',
+    exportIncludeImages: 'Include images',
+    exportIncludeImagesHint: 'Images are embedded in the exported file, which can make it very large. Uncheck to write a "[图片]" label instead.',
     databaseExportHint: 'The full export is a SQLite file that can be imported here to replace the database.',
     databaseImportTitle: 'Replace database by import',
     databaseImportDesc: 'Choose a SQLite file exported earlier. Import replaces the current database and keeps an automatic backup of the old one.',
@@ -1407,6 +1416,7 @@ async function updateSchedule() {
 async function startExport() {
   const format = document.getElementById('exportFormat').value;
   const conversations = [...selectedMap.export];
+  const include_images = document.getElementById('exportIncludeImages').checked;
   if (format !== 'database' && conversations.length > 1 && !confirm(t('confirmMultiExport', conversations.length))) {
     return;
   }
@@ -1415,7 +1425,7 @@ async function startExport() {
   await fetch('/panel/api/export', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ format, conversations }),
+    body: JSON.stringify({ format, conversations, include_images }),
   });
   loadStatus();
 }
